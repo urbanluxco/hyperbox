@@ -1912,7 +1912,7 @@ pub(crate) enum Copies {
     Found(Vec<Copy>),
     /// The server refused `EXAMINE` on this mailbox.
     Unopened,
-    /// The server refused `UID SEARCH HEADER Message-ID` with `BAD`.
+    /// The server refused `UID SEARCH HEADER Message-ID`.
     Refused,
 }
 
@@ -1947,7 +1947,10 @@ async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Option<V
     let mut hits: Vec<u32> = Vec::new();
     for batch in ids.chunks(SEARCH_BATCH) {
         if batch.len() > 1 && !session.search_refused(SearchForm::Or) {
-            if let Some(uids) = session.try_uid_search(message_id_search(batch)).await? {
+            if let Some(uids) = session
+                .try_message_id_search(message_id_search(batch))
+                .await?
+            {
                 hits.extend(uids);
                 continue;
             }
@@ -1957,7 +1960,10 @@ async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Option<V
             session.set_search_refused(SearchForm::Or);
         }
         for &id in batch {
-            match session.try_uid_search(message_id_search(&[id])).await? {
+            match session
+                .try_message_id_search(message_id_search(&[id]))
+                .await?
+            {
                 Some(uids) => hits.extend(uids),
                 None => {
                     log::info!(

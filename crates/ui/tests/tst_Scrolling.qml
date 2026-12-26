@@ -7,7 +7,8 @@ import "support"
 
 // Run by crates/app/tests/qml.rs. Native scrolling (WheelScroller, docs/adr/0008): a real wheel
 // notch moves one step (Qt's own Flickable moved 72 px with a long kinetic tail); notches add
-// up; a touchpad moves 2.5 px per finger pixel (GTK 4) and glides on after a fast lift, not after
+// up; a touchpad moves 1 px per input pixel on macOS, 2.5 elsewhere (GTK 4). On macOS the system
+// supplies momentum. Elsewhere the view glides on after a fast lift, not after
 // fingers that stopped; a new swipe during a glide adds to its speed; a
 // press stops a glide; the scroll bar shows while the view scrolls; past an end, a view with
 // overscroll stretches only on an elastic platform (macOS), by AppKit's numbers, never for a mouse,
@@ -19,6 +20,7 @@ Item {
     height: 600
 
     readonly property bool busy: driver.busy
+    readonly property bool mac: Qt.platform.os === "osx"
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -43,13 +45,13 @@ Item {
         contentHeight: 20000
         WheelScroller { id: elasticScroller; flickable: elastic; overscroll: true; elastic: true }
     }
-    // With overscroll, on Linux (the platform's default).
+    // With overscroll on a firm platform, as on Linux.
     Flickable {
         id: firm
         anchors.fill: parent
         visible: false
         contentHeight: 20000
-        WheelScroller { id: firmScroller; flickable: firm; overscroll: true }
+        WheelScroller { id: firmScroller; flickable: firm; overscroll: true; elastic: false }
     }
     // The stretch on screen, and the largest since `peak` was reset.
     function stretched() { return elastic.contentItem.transform[0].y }
@@ -60,7 +62,7 @@ Item {
         function onYChanged() { root.peak = Math.max(root.peak, root.stretched()) }
     }
 
-    // A touchpad event as Wayland sends it.
+    // A touchpad event with a pixel delta.
     function finger(dy, phase, to = scroller) {
         to.handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, dy), phase: phase,
                           modifiers: Qt.NoModifier, accepted: true }, true)
@@ -90,13 +92,15 @@ Item {
                 view.contentY = 0
                 finger(0, Qt.ScrollBegin)
                 finger(-20, Qt.ScrollUpdate)
-                check(view.contentY === 50, `a touchpad moves 2.5 px per finger pixel at once, got ${view.contentY}`)
+                const expected = Qt.platform.os === "osx" ? 20 : 50
+                check(view.contentY === expected, `20 px of input move the view ${expected} px at once, got ${view.contentY}`)
                 for (let i = 0; i < 4; i++) finger(-40, Qt.ScrollUpdate)
                 root.mark = view.contentY
                 finger(0, Qt.ScrollEnd)
             } },
-            { what: "a press during the glide", then: () => {
-                check(view.contentY > root.mark + 50, `a fast lift glides on, from ${root.mark} to ${view.contentY}`)
+            { what: "the end of a swipe", then: () => {
+                if (mac) check(view.contentY === root.mark, `macOS stops at ScrollEnd, got ${view.contentY - root.mark} extra px`)
+                else check(view.contentY > root.mark + 50, `a fast lift glides on, from ${root.mark} to ${view.contentY}`)
                 root.mark = view.contentY
                 input.mousePress(root, 300, 300)
                 input.mouseRelease(root, 300, 300)
@@ -116,9 +120,9 @@ Item {
                 finger(60, Qt.ScrollUpdate)
                 check(view.contentY === 0, `the view stops at its top, got ${view.contentY}`)
             } },
-            { what: "a pull past the top on Linux", then: () => {
+            { what: "a pull past the top of a firm view", then: () => {
                 finger(0, Qt.ScrollEnd)
-                check(Qt.platform.os === "osx" || !firmScroller.elastic, "Linux stops at the edge")
+                check(scroller.elastic === mac, "only macOS stretches at the edge by default")
                 for (let i = 0; i < 10; i++) finger(40, Qt.ScrollUpdate, firmScroller)
                 check(firm.contentY === 0 && firmScroller.stretch === 0 && firm.contentItem.transform.length === 1
                       && firm.contentItem.transform[0].y === 0, "a view that is not elastic does not stretch")
@@ -141,14 +145,16 @@ Item {
                 check(root.stretched() < 20, `it springs back after the lift, got ${root.stretched()}`)
             } },
             { what: "a fast swipe up that glides into the top", until: () => root.stretched() === 0, then: () => {
+                if (mac) return
                 elastic.contentY = 100
                 peakWatch.target = elastic.contentItem.transform[0]
                 root.peak = 0
                 finger(0, Qt.ScrollBegin, elasticScroller)
-                for (let i = 0; i < 3; i++) finger(15, Qt.ScrollUpdate, elasticScroller)
+                for (let i = 0; i < 3; i++) finger(40, Qt.ScrollUpdate, elasticScroller)
                 finger(0, Qt.ScrollEnd, elasticScroller)
             } },
-            { what: "the bounce at the top", until: () => root.peak > 0 && root.stretched() === 0, then: () => {
+            { what: "the bounce at the top", until: () => mac || (root.peak > 0 && root.stretched() === 0), then: () => {
+                if (mac) return
                 check(elastic.contentY === 0, `the glide ends at the top, got ${elastic.contentY}`)
                 check(root.peak > 1, `the content bounces past the top, peak ${root.peak}`)
             } },
@@ -177,8 +183,9 @@ Item {
                 root.mark = view.contentY
                 finger(0, Qt.ScrollEnd)
             } },
-            { what: "the touchpad still glides", then: () => {
-                check(view.contentY > root.mark + 50, `a fast lift glides on, from ${root.mark} to ${view.contentY}`)
+            { what: "the touchpad with smooth scrolling off", then: () => {
+                if (mac) check(view.contentY === root.mark, `macOS stops at ScrollEnd, got ${view.contentY - root.mark} extra px`)
+                else check(view.contentY > root.mark + 50, `a fast lift glides on, from ${root.mark} to ${view.contentY}`)
                 input.mousePress(root, 300, 300)
                 input.mouseRelease(root, 300, 300)
                 Theme.smoothScrolling = true
