@@ -119,7 +119,7 @@ async fn folders_have_roles_and_skip_noselect() {
             ("Archive", "Archive", Some(FolderRole::Archive)),
             ("Sent Items", "Sent Items", Some(FolderRole::Sent)),
             ("Junk", "Junk", Some(FolderRole::Spam)),
-            ("Parent/Entw&APw-rfe", "Entwürfe", None),
+            ("Parent/Entw&APw-rfe", "EntwÃ¼rfe", None),
         ]
     );
 }
@@ -232,7 +232,7 @@ async fn one_message_id_is_one_message_across_mailboxes() {
         }]
     );
 
-    // … and copies it there again.
+    // â€¦ and copies it there again.
     let again = world.imap.lock().copy("INBOX", inbox_uid, "Archive");
     let (calls, cursor) = sync_all(&source, Some(cursor), 10).await;
     assert_eq!(
@@ -243,7 +243,7 @@ async fn one_message_id_is_one_message_across_mailboxes() {
         }]
     );
 
-    // … then moves the inbox copy away: the Archive copy now names the Message.
+    // â€¦ then moves the inbox copy away: the Archive copy now names the Message.
     world.imap.lock().expunge("INBOX", inbox_uid);
     let (calls, _) = sync_all(&source, Some(cursor), 10).await;
     let changes = calls.concat();
@@ -746,7 +746,7 @@ async fn attachments_are_fetched_by_part_and_decoded() {
     assert_eq!(source.attachment(&remote_id, "2").await.unwrap(), b"hello");
     assert_eq!(
         source.attachment(&remote_id, "3").await.unwrap(),
-        "café".as_bytes()
+        "cafÃ©".as_bytes()
     );
     for part in ["9", "2.1", "x", ""] {
         let result = source.attachment(&remote_id, part).await;
@@ -1164,12 +1164,12 @@ async fn a_folder_page_tracks_older_copies_and_leaves_the_background_window_boun
         }]
     );
     // Without CONDSTORE a flag change alone leaves STATUS as it was, so the sync does not open
-    // the mailbox (contract v14b)…
+    // the mailbox (contract v14b)â€¦
     world.imap.lock().set_flags("Archive", 1, &["\\Seen"]);
     let restarted = world.source().with_window(14);
     let skipped = restarted.sync(state.as_ref(), 5).await.unwrap();
     assert_eq!(skipped.changes, []);
-    // …until its full check is due (15 minutes; here a cursor without check times). Then a new
+    // â€¦until its full check is due (15 minutes; here a cursor without check times). Then a new
     // source after restart sees the same identity and follows an old UID's flags.
     let due = {
         let mut json: serde_json::Value = serde_json::from_str(&state.as_ref().unwrap().0).unwrap();
